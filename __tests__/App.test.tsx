@@ -23,6 +23,11 @@ jest.mock('../src/bmaLogin/config', () => ({
   loadBmaLoginConfig: () => null,
 }));
 
+// Jest has no require.context; the RMWA tests give their own profile files.
+jest.mock('../src/rmwa/profileFiles', () => ({
+  readRmwaProfileFiles: () => [],
+}));
+
 const openMock = jest.mocked(EgymMwa.open);
 
 const renderApp = async () => {

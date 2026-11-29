@@ -26,6 +26,10 @@ jest.mock('../src/bmaLogin/config', () => ({
   }),
 }));
 
+jest.mock('../src/rmwa/profileFiles', () => ({
+  readRmwaProfileFiles: () => [],
+}));
+
 type Listener = (message: Message) => void;
 
 const subscribeMock = jest.mocked(subscribe);

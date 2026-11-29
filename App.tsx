@@ -2,11 +2,12 @@ import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BmaLogin } from './src/bmaLogin/BmaLogin';
 import { loadBmaLoginConfig } from './src/bmaLogin/config';
-import { MwaHome } from './src/MwaHome';
-import { mwas } from './src/mwas';
+import { loadRmwaProfiles } from './src/rmwa/profiles';
+import { RmwaHome } from './src/rmwa/RmwaHome';
 
 // Read at start, so a broken bma-login.json stops the app before the first render.
 const bmaLoginConfig = loadBmaLoginConfig();
+const rmwaProfiles = loadRmwaProfiles();
 
 function App() {
   return (
@@ -15,7 +16,7 @@ function App() {
       {bmaLoginConfig ? (
         <BmaLogin config={bmaLoginConfig} />
       ) : (
-        <MwaHome mwas={mwas} />
+        <RmwaHome rmwaProfiles={rmwaProfiles} />
       )}
     </SafeAreaProvider>
   );

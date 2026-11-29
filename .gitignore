@@ -78,3 +78,7 @@ Gemfile.lock
 
 # The optional BMA login of the README: local hosts and channel, never committed
 /bma-login.json
+
+# Local RMWA profiles hold a signed member id token: scripts/rmwa-profile.sh writes them. Never commit them.
+*.rmwa-profile.json
+/rmwa-profiles/

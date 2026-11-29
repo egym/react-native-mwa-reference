@@ -6,6 +6,11 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
  *
  * @type {import('@react-native/metro-config').MetroConfig}
  */
-const config = {};
+const config = {
+  transformer: {
+    // src/rmwa/profileFiles.ts reads the local RMWA profiles with require.context.
+    unstable_allowRequireContext: true,
+  },
+};
 
 module.exports = mergeConfig(getDefaultConfig(__dirname), config);
