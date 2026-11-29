@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EgymMwa } from '@egym-private/mwa-sdk/react-native';
@@ -5,6 +6,10 @@ import type { Mwa } from './mwas';
 
 type MwaHomeProps = {
   mwas: Mwa[];
+  /** Shown between the title and the buttons. */
+  children?: ReactNode;
+  /** Asked before each open: false keeps the MWA closed. */
+  canOpen?: (mwa: Mwa) => boolean;
 };
 
 // The package shows the MWA full screen, loads its live update first and closes it on dismiss or back.
@@ -19,16 +24,21 @@ const openMwa = ({ title, appId, channel, startingRoute, initialContext }: Mwa) 
   );
 };
 
-export function MwaHome({ mwas }: MwaHomeProps) {
+export function MwaHome({ mwas, children, canOpen }: MwaHomeProps) {
   return (
     <SafeAreaView style={styles.home}>
       <Text style={styles.title}>EGYM MWA reference</Text>
+      {children}
       <View style={styles.buttons}>
         {mwas.map(mwa => (
           <Button
             key={mwa.appId}
             title={mwa.title}
-            onPress={() => openMwa(mwa)}
+            onPress={() => {
+              if (canOpen?.(mwa) !== false) {
+                openMwa(mwa);
+              }
+            }}
           />
         ))}
       </View>

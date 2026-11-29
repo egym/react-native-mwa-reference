@@ -11,6 +11,7 @@ This branch is a proof of concept: the app takes Portals, Capacitor and the Capa
 - The web reference MWA demos the EGYM plugins. Its page "Test MWA Navigation" opens NFC through the `EgymMwaNavigation` plugin with one tap (egym/mwa-reference#45; until that is deployed to `develop`, the page is not there).
 - The package shows the MWA in its own native full-screen screen, with its `EgymMwaNavigation` plugin and the nine Capacitor plugins that EGYM MWAs need. It closes the screen when the MWA sends `dismiss`, and on Android back. The app writes no code for this.
 - With a local `bma-login.json`, the app first logs in as a BMA user, for EGYM testing. See "Log in as a BMA user" below.
+- Above the buttons, a profile picker chooses who Workouts and Bioage run as: the sample context, or an ext-1 member from a local profile file. See "RMWA mode" below.
 
 ## Versions
 
@@ -82,6 +83,66 @@ How it works:
 
 The password goes only to Galaxy and is never stored or logged; iOS may offer to save it, as for any login form. The token and the session cookies stay in memory, so a new app start shows the login again. Never commit `bma-login.json`, a user, a password or a host name. To go back to the sample context, delete the file and restart Metro.
 
+## RMWA mode (optional, EGYM internal)
+
+By default, Workouts and Bioage open with the sample context. In the RMWA mode they open as a real member of a partner brand on ext-1, the way a partner app that passes a `memberId` opens them. The member comes from a local profile file with a short-lived signed token. This repo is public, so the key, the token and the member IDs never go into git.
+
+1. Get the ext-1 signing key once. In egym/mwa-api, run:
+   ```bash
+   ./scripts/setup-member-id-test-key.sh
+   ```
+   It saves the key at `~/.egym/member-id-jwt/egym-member-id-ext-1.key`. The key stays there.
+2. Write a profile in this repo:
+   ```bash
+   scripts/rmwa-profile.sh --profile ext-1-rmwabrand --client-id rmwabrand --gym-location 999 --member-id <member id> --email <member email> --channel rmwadevelop
+   ```
+   The script signs a token for the member and writes `rmwa-profiles/ext-1-rmwabrand.rmwa-profile.json`. `--email` is the member's email: the MWAs need it next to the token to sign the member in. `--channel` is the live update channel of the MWAs; it is `reference` when you leave it out. Run `scripts/rmwa-profile.sh --help` for all options.
+3. Reload the app: press `r` in the Metro terminal. If you just made the `rmwa-profiles` folder, restart Metro first (`npm start`). A release build takes the files that exist when it is built.
+4. On the start screen, under "Profile", pick the profile. "Sample context" is the default.
+
+Workouts and Bioage then open on the profile's channel with `clientId`, `gymLocation`, `email` and `memberId` from the file, plus `url` (the ext-1 mwa-api host `https://mwa-api.ext-1.test.co.egym.coffee`), `language` `en-US` and `measurementSystem` `METRIC`. NFC and the reference MWA keep the sample context.
+
+Tokens expire:
+
+- A token lasts 1 hour by default and at most 24 hours (`--ttl 8h`, for example). The screen shows when the selected token expires.
+- After that, the app does not open Workouts or Bioage with that profile. Run `scripts/rmwa-profile.sh --refresh`, which signs a new token for every profile file, and reload the app.
+
+The app lists a file that it cannot use, with the reason: a version other than 1, an environment other than `ext-1`, a missing, blank or unknown field, or a `memberId` that is not a token with an expiry. It never falls back to another member.
+
+The file format, the same in the iOS and Android reference apps:
+
+```json
+{
+  "version": 1,
+  "profileId": "ext-1-rmwabrand",
+  "environment": "ext-1",
+  "channel": "rmwadevelop",
+  "context": {
+    "clientId": "rmwabrand",
+    "gymLocation": "999",
+    "email": "<member email>",
+    "memberId": "<signed member id token>"
+  }
+}
+```
+
+Rules:
+
+- Never commit a profile file, a token, a key, a member ID or a member email. Git ignores `rmwa-profiles/` and every `*.rmwa-profile.json` file.
+- A build made while profile files exist carries their tokens. Do not share it.
+- With `bma-login.json`, the app shows the BMA login as before and no profile picker. Delete the file to use the RMWA mode.
+
+How it works: `src/rmwa/profileFiles.ts` reads the folder with Metro's `require.context`, which `metro.config.js` turns on. Without the folder the list is empty, and the app builds and runs as before. `src/rmwa/profiles.ts` checks each file and reads the token's `exp` without checking the signature; the backend checks it. `scripts/rmwa-profile.test.sh` tests the script with throwaway keys.
+
+To run an MWA from a local dev server instead of a channel: `EgymMwa.open` takes a channel, not a URL, so use Ionic Portals dev mode in a debug build. The SDK names the Portal of an opened MWA `egym-mwa-host-<appId>` on iOS and Android, for example `egym-mwa-host-851e0894` for Workouts. With the Portals CLI:
+
+```bash
+portals serve ios --application <path to the built .app> --dev-server http://localhost:<port> --portal-name egym-mwa-host-851e0894
+portals serve android --application <path to the .apk> --dev-server http://10.0.2.2:<port> --portal-name egym-mwa-host-851e0894
+```
+
+This app does not have code for it, and it has not been tried with this app yet.
+
 ## Capacitor plugins
 
 The package screen registers the package's own plugin list. A Capacitor plugin that the EGYM MWAs need goes into the package, not into this app.
@@ -133,4 +194,4 @@ NFC opens full screen. Its back arrow resolves the call with `closedBy: 'dismiss
 
 ## Notes
 
-- Checks: `npm run lint`, `npx tsc --noEmit` and `npm test`. Jest does not bundle the app, so also run `npx react-native bundle --platform android --dev true --entry-file index.js --bundle-output /tmp/app.bundle.js` after a change to the package or to `metro.config.js`.
+- Checks: `npm run lint`, `npx tsc --noEmit`, `npm test` and `scripts/rmwa-profile.test.sh`. Jest does not bundle the app, so also run `npx react-native bundle --platform android --dev true --entry-file index.js --bundle-output /tmp/app.bundle.js` after a change to the package or to `metro.config.js`.
