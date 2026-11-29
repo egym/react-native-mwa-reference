@@ -1,12 +1,21 @@
 import type { LoggedInMember } from '../mwas';
 import { readRmwaProfileFiles, type RmwaProfileFile } from './profileFiles';
 
-/** The MWAs add /mwa/api to this host. */
-const ext1MwaApiURL = 'https://mwa-api.ext-1.test.co.egym.coffee';
+/** The mwa-api host of each environment; the MWAs add /mwa/api to it. */
+const mwaApiURLs = {
+  'ext-1': 'https://mwa-api.ext-1.test.co.egym.coffee',
+  production: 'https://mwa-api.int.api.egym.com',
+};
+
+export type RmwaEnvironment = keyof typeof mwaApiURLs;
+
+const isEnvironment = (value: unknown): value is RmwaEnvironment =>
+  typeof value === 'string' && Object.keys(mwaApiURLs).includes(value);
 
 export type RmwaProfile = {
   fileName: string;
   profileId: string;
+  environment: RmwaEnvironment;
   channel: string;
   context: {
     clientId: string;
@@ -112,9 +121,9 @@ const parseProfile = ({
       return invalid(problem);
     }
   }
-  if (content.environment !== 'ext-1') {
+  if (!isEnvironment(content.environment)) {
     return invalid(
-      `Environment "${content.environment}" is not supported; use ext-1.`,
+      `Environment "${content.environment}" is not supported; use ext-1 or production.`,
     );
   }
   const context = content.context;
@@ -142,6 +151,7 @@ const parseProfile = ({
   return {
     fileName,
     profileId: content.profileId as string,
+    environment: content.environment,
     channel: content.channel as string,
     context: {
       clientId: context.clientId as string,
@@ -176,7 +186,7 @@ export const rmwaMember = (profile: RmwaProfile): LoggedInMember => ({
   channel: profile.channel,
   initialContext: {
     ...profile.context,
-    url: ext1MwaApiURL,
+    url: mwaApiURLs[profile.environment],
     language: 'en-US',
     measurementSystem: 'METRIC',
   },

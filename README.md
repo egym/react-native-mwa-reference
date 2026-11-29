@@ -11,7 +11,7 @@ This branch is a proof of concept: the app takes Portals, Capacitor and the Capa
 - The web reference MWA demos the EGYM plugins. Its page "Test MWA Navigation" opens NFC through the `EgymMwaNavigation` plugin with one tap (egym/mwa-reference#45; until that is deployed to `develop`, the page is not there).
 - The package shows the MWA in its own native full-screen screen, with its `EgymMwaNavigation` plugin and the nine Capacitor plugins that EGYM MWAs need. It closes the screen when the MWA sends `dismiss`, and on Android back. The app writes no code for this.
 - With a local `bma-login.json`, the app first logs in as a BMA user, for EGYM testing. See "Log in as a BMA user" below.
-- Above the buttons, a profile picker chooses who Workouts and Bioage run as: the sample context, or an ext-1 member from a local profile file. See "RMWA mode" below.
+- Above the buttons, a profile picker chooses who Workouts and Bioage run as: the sample context, or an ext-1 or production test member from a local profile file. See "RMWA mode" below.
 
 ## Versions
 
@@ -85,7 +85,7 @@ The password goes only to Galaxy and is never stored or logged; iOS may offer to
 
 ## RMWA mode (optional, EGYM internal)
 
-By default, Workouts and Bioage open with the sample context. In the RMWA mode they open as a real member of a partner brand on ext-1, the way a partner app that passes a `memberId` opens them. The member comes from a local profile file with a short-lived signed token. This repo is public, so the key, the token and the member IDs never go into git.
+By default, Workouts and Bioage open with the sample context. In the RMWA mode they open as a real member of a partner brand on ext-1, the way a partner app that passes a `memberId` opens them. The member comes from a local profile file with a short-lived signed token. This repo is public, so the key, the token and the member IDs never go into git. Production test members work the same way; see "Production profiles" below.
 
 1. Get the ext-1 signing key once. In egym/mwa-api, run:
    ```bash
@@ -100,16 +100,37 @@ By default, Workouts and Bioage open with the sample context. In the RMWA mode t
 3. Reload the app: press `r` in the Metro terminal. If you just made the `rmwa-profiles` folder, restart Metro first (`npm start`). A release build takes the files that exist when it is built.
 4. On the start screen, under "Profile", pick the profile. "Sample context" is the default.
 
-Workouts and Bioage then open on the profile's channel with `clientId`, `gymLocation`, `email` and `memberId` from the file, plus `url` (the ext-1 mwa-api host `https://mwa-api.ext-1.test.co.egym.coffee`), `language` `en-US` and `measurementSystem` `METRIC`. NFC and the reference MWA keep the sample context.
+Workouts and Bioage then open on the profile's channel with `clientId`, `gymLocation`, `email` and `memberId` from the file, plus `url`, `language` `en-US` and `measurementSystem` `METRIC`. `url` is the mwa-api host of the profile's environment: `https://mwa-api.ext-1.test.co.egym.coffee` for `ext-1`, `https://mwa-api.int.api.egym.com` for `production`. NFC and the reference MWA keep the sample context.
 
 Tokens expire:
 
 - A token lasts 1 hour by default and at most 24 hours (`--ttl 8h`, for example). The screen shows when the selected token expires.
-- After that, the app does not open Workouts or Bioage with that profile. Run `scripts/rmwa-profile.sh --refresh`, which signs a new token for every profile file, and reload the app.
+- After that, the app does not open Workouts or Bioage with that profile. Run `scripts/rmwa-profile.sh --refresh`, which signs a new token for every profile file with the key of its environment, and reload the app.
 
-The app lists a file that it cannot use, with the reason: a version other than 1, an environment other than `ext-1`, a missing, blank or unknown field, or a `memberId` that is not a token with an expiry. It never falls back to another member.
+### Production profiles
 
-The file format, the same in the iOS and Android reference apps:
+A production profile opens the MWAs as a production test member. It reaches real production services, so use only the listed test members.
+
+1. Get the production signing key once. In egym/mwa-api, run:
+   ```bash
+   ./scripts/setup-member-id-test-key.sh --production
+   ```
+   It saves the key at `~/.egym/member-id-jwt/egym-member-id-prod.key`. `--key` or `$EGYM_MEMBER_ID_KEY` override this path.
+2. Find the test members in egym/mwa-api (private), in `deployment/helm-chart/values-prod-co-prod.yaml` under `general.vars.passwordlessJwt.egymKey.members`. For each entry, the client ID is its `issuer`, the gym location is its `partnerLocationId` and the member ID is its `memberId`.
+3. Write the profile. The production channel of a partner is `<client id>production`. Any address works as the email, for example one at `example.com`:
+   ```bash
+   scripts/rmwa-profile.sh --environment production --profile production-<client id> --client-id <client id> --gym-location <partner location id> --member-id <member id> --email <placeholder email> --channel <client id>production
+   ```
+   The script prints a warning, because the token works on production.
+4. Reload the app and pick the profile. Its detail line starts with `production:`.
+
+The accounts of these test members link without the emailed code: no email is sent, and any code works.
+
+Production accepts this key only after egym/mwa-api#980 is merged and released to production. Until then, the sign-in fails on production.
+
+The app lists a file that it cannot use, with the reason: a version other than 1, an environment other than `ext-1` or `production`, a missing, blank or unknown field, or a `memberId` that is not a token with an expiry. It never falls back to another member.
+
+The file format, the same in the iOS and Android reference apps. `environment` is `ext-1` or `production`:
 
 ```json
 {
@@ -128,7 +149,7 @@ The file format, the same in the iOS and Android reference apps:
 
 Rules:
 
-- Never commit a profile file, a token, a key, a member ID or a member email. Git ignores `rmwa-profiles/` and every `*.rmwa-profile.json` file.
+- Never commit a profile file, a token, a key, a member ID, a location ID or a member email. Git ignores `rmwa-profiles/` and every `*.rmwa-profile.json` file.
 - A build made while profile files exist carries their tokens. Do not share it.
 - With `bma-login.json`, the app shows the BMA login as before and no profile picker. Delete the file to use the RMWA mode.
 

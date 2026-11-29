@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests scripts/rmwa-profile.sh with keys generated here; it never touches the real ext-1 key.
+# Tests scripts/rmwa-profile.sh with keys generated here; it never touches the real ext-1 or production key.
 set -euo pipefail
+unset EGYM_MEMBER_ID_KEY
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rmwa-profile.sh"
 TMP="$(mktemp -d)"
@@ -31,13 +32,14 @@ claim() {
   sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p"
 }
 
+# Checks the token of a profile file against a public key, by default the one of $TMP/key.pem.
 verifies() {
-  local token header payload
+  local token header payload public="${2:-$TMP/public.pem}"
   token="$(token_of "$1")"
   header="$(cut -d . -f 1 <<<"$token")"
   payload="$(cut -d . -f 2 <<<"$token")"
   cut -d . -f 3 <<<"$token" | b64url_decode >"$TMP/signature"
-  printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -verify "$TMP/public.pem" -signature "$TMP/signature" >/dev/null
+  printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -verify "$public" -signature "$TMP/signature" >/dev/null
 }
 
 run() {
@@ -54,6 +56,7 @@ output="$(run --profile ext-1-test --client-id rmwabrand --gym-location 999 --me
 [[ -f "$file" ]] || fail "writes <out>/<profile>.rmwa-profile.json"
 [[ "$(ls -l "$file" | cut -c 1-10)" == "-rw-------" ]] || fail "the profile file is readable by its owner only"
 [[ "$output" != *eyJ* ]] || fail "never prints the token"
+grep -q '"environment": "ext-1",' "$file" || fail "ext-1 is the default environment"
 sed 's/^\( *"memberId": "\)[^"]*"$/\1TOKEN"/' "$file" >"$TMP/shape.json"
 cat >"$TMP/expected.json" <<'EOF'
 {
@@ -115,6 +118,54 @@ rejects "a missing member id" --key "$TMP/key.pem" --profile p --client-id rmwab
 rejects "a lifetime over 24h" --key "$TMP/key.pem" --profile p "${valid[@]}" --ttl 25h
 rejects "an unknown option" --key "$TMP/key.pem" --profile p "${valid[@]}" --sub 1
 rejects "--refresh without profile files" --key "$TMP/key.pem" --refresh
+rejects "an unknown environment" --key "$TMP/key.pem" --profile p "${valid[@]}" --environment staging
+rejects "production without a channel" --key "$TMP/key.pem" --profile p "${valid[@]}" --environment production
+
+# Without --key, each environment signs with its own key file, where egym/mwa-api's setup script saves it.
+home="$TMP/home"
+mkdir -p "$home/.egym/member-id-jwt"
+for environment in ext-1 prod; do
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$home/.egym/member-id-jwt/egym-member-id-${environment}.key" 2>/dev/null
+  openssl pkey -in "$home/.egym/member-id-jwt/egym-member-id-${environment}.key" -pubout -out "$TMP/${environment}-public.pem"
+done
+in_home() {
+  HOME="$home" "$SCRIPT" --out "$TMP/env" "$@"
+}
+
+in_home --profile ext-1-default "${valid[@]}" >/dev/null 2>"$TMP/ext-1.err"
+ext1_file="$TMP/env/ext-1-default.rmwa-profile.json"
+verifies "$ext1_file" "$TMP/ext-1-public.pem" || fail "ext-1 signs with the ext-1 key file"
+[[ ! -s "$TMP/ext-1.err" ]] || fail "ext-1 prints no warning"
+
+in_home --profile production-test --environment production --channel testproduction "${valid[@]}" >/dev/null 2>"$TMP/production.err"
+production_file="$TMP/env/production-test.rmwa-profile.json"
+grep -q '"environment": "production",' "$production_file" || fail "writes the production environment"
+grep -q '"channel": "testproduction",' "$production_file" || fail "keeps the production channel"
+verifies "$production_file" "$TMP/prod-public.pem" || fail "production signs with the production key file"
+if verifies "$production_file" "$TMP/ext-1-public.pem" 2>/dev/null; then fail "production never signs with the ext-1 key"; fi
+[[ "$(wc -l <"$TMP/production.err" | tr -d ' ')" == "1" ]] && grep -q "real production services" "$TMP/production.err" ||
+  fail "production prints one warning line"
+
+ext1_before="$(token_of "$ext1_file")"
+production_before="$(token_of "$production_file")"
+sleep 1
+in_home --refresh >/dev/null 2>"$TMP/refresh.err" || fail "--refresh signs profiles of both environments"
+[[ "$(token_of "$ext1_file")" != "$ext1_before" && "$(token_of "$production_file")" != "$production_before" ]] ||
+  fail "--refresh signs new tokens in both environments"
+verifies "$ext1_file" "$TMP/ext-1-public.pem" || fail "--refresh signs an ext-1 profile with the ext-1 key"
+verifies "$production_file" "$TMP/prod-public.pem" || fail "--refresh signs a production profile with the production key"
+grep -q '"environment": "production",' "$production_file" || fail "--refresh keeps the environment"
+[[ "$(wc -l <"$TMP/refresh.err" | tr -d ' ')" == "1" ]] || fail "--refresh prints the production warning once"
+
+EGYM_MEMBER_ID_KEY="$TMP/key.pem" in_home --profile override --environment production --channel testproduction "${valid[@]}" >/dev/null 2>&1
+verifies "$TMP/env/override.rmwa-profile.json" || fail "\$EGYM_MEMBER_ID_KEY overrides the production key file"
+
+if HOME="$TMP/no-keys" "$SCRIPT" --out "$TMP/rejected" --profile p --environment production --channel testproduction \
+  "${valid[@]}" >/dev/null 2>"$TMP/missing.err"; then
+  fail "rejects a missing production key"
+fi
+grep -q -- "setup-member-id-test-key.sh --production" "$TMP/missing.err" || fail "names the production setup command"
+[[ ! -e "$TMP/rejected" ]] || fail "writes nothing without the production key"
 
 if (( failures )); then
   echo "$failures check(s) failed"

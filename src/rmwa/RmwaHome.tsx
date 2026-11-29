@@ -22,7 +22,7 @@ const clockTime = (milliseconds: number) => {
 
 const profileStatus = (profile: RmwaProfile, now: number) => {
   const { clientId, gymLocation } = profile.context;
-  const member = `${clientId}, gym ${gymLocation}, channel ${profile.channel}.`;
+  const member = `${profile.environment}: ${clientId}, gym ${gymLocation}, channel ${profile.channel}.`;
   if (isExpired(profile, now)) {
     return `${member} The token expired at ${clockTime(
       profile.expiresAt,

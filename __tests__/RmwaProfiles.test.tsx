@@ -35,12 +35,13 @@ const profileFile = (
   profileId: string,
   channel: string,
   exp: number,
+  environment = 'ext-1',
 ): RmwaProfileFile & { content: Record<string, any> } => ({
   fileName: `${profileId}.rmwa-profile.json`,
   content: {
     version: 1,
     profileId,
-    environment: 'ext-1',
+    environment,
     channel,
     context: {
       clientId: 'rmwabrand',
@@ -71,6 +72,7 @@ describe('loadRmwaProfiles', () => {
         {
           fileName: 'ext-1-rmwabrand.rmwa-profile.json',
           profileId: 'ext-1-rmwabrand',
+          environment: 'ext-1',
           channel: 'rmwadevelop',
           context: file.content.context,
           expiresAt: exp * 1000,
@@ -99,7 +101,7 @@ describe('loadRmwaProfiles', () => {
     [
       'another environment',
       changed(content => (content.environment = 'prod')),
-      'Environment "prod" is not supported; use ext-1.',
+      'Environment "prod" is not supported; use ext-1 or production.',
     ],
     [
       'a missing channel',
@@ -313,8 +315,36 @@ describe('RmwaHome', () => {
     ]);
     expect(texts(root)).toContainEqual(
       expect.stringMatching(
-        /^rmwabrand, gym 999, channel rmwadevelop\. The token expires at \d\d:\d\d, in 60 min\.$/,
+        /^ext-1: rmwabrand, gym 999, channel rmwadevelop\. The token expires at \d\d:\d\d, in 60 min\.$/,
       ),
+    );
+  });
+
+  test('a production profile opens on the production host and says it is production', async () => {
+    const production = profileFile(
+      'production-test',
+      'rmwabrandproduction',
+      nowSeconds() + 3600,
+      'production',
+    );
+    const root = await renderHome([valid, production]);
+    await select(root, 'production-test');
+
+    await press(root, 'Workouts MWA');
+
+    expect(texts(root)).toContainEqual(
+      expect.stringMatching(
+        /^production: rmwabrand, gym 999, channel rmwabrandproduction\. /,
+      ),
+    );
+    expect(openMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: 'rmwabrandproduction',
+        initialContext: expect.objectContaining({
+          memberId: production.content.context.memberId,
+          url: 'https://mwa-api.int.api.egym.com',
+        }),
+      }),
     );
   });
 
